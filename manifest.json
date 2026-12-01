@@ -3,8 +3,13 @@
  "short_name": "Lock In",
  "start_url": "./",
  "display": "standalone",
+<<<<<<< HEAD
  "background_color": "#07070c",
  "theme_color": "#07070c",
+=======
+ "background_color": "#ffe9f3",
+ "theme_color": "#1b2559",
+>>>>>>> 12a0ceaceade4dd47ef47e19d3a4f9bd331ed2c9
  "icons": [
   {
    "src": "icon-192.png",
