@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lock In</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Lock In">
+<meta name="theme-color" content="#1b2559">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script>
+const $=s=>document.querySelector(s);
+function h(t,a,...c){const e=document.createElement(t);for(const k in a||{}){const v=a[k];if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(v!==false&&v!=null)e.setAttribute(k,v)}c.flat().forEach(x=>x!=null&&x!==false&&e.append(x.nodeType?x:document.createTextNode(x)));return e}
+const uid=()=>Math.random().toString(36).slice(2,9);
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const TODAY=ymd(new Date());
+const STATUS=['Spotted','Preparing','Submitted','Waiting','Result'];
+const TYPES=['Scholarship','Research','Other'];
+const GROUPS=[['morning','☀️ Morning active','Move your body first'],['vitamins','💊 Vitamins','Take with food'],['skin','🧴 Skincare','AM + PM']];
+const mk=(a)=>a.map(t=>({id:uid(),t}));
+let S={routine:{morning:mk(['Wake up + water','Stretch 10 min','Workout or walk','Sunlight 10 min','Healthy breakfast']),vitamins:mk(['Vitamin D','Omega-3','Multivitamin']),skin:mk(['AM cleanse','Moisturizer + SPF','PM cleanse','PM treatment'])},log:{},tasks:[],opps:[],docs:[]};
+
+const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('lockin',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const idbOp=async(m,...a)=>{const d=await idb();return new Promise((res,rej)=>{const q=d.transaction('f',m==='get'?'readonly':'readwrite').objectStore('f')[m](...a);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})};
+const idbGet=k=>idbOp('get',k);
+let tab='home',edit=false,openOpp=null,db=null,ref=null,timer=null;
+const assets={upload:async f=>{const id=uid()+uid();await idbOp('put',f,id);return{id,url:'',sizeBytes:f.size}},delete:id=>idbOp('delete',id)};
+
+try{const l=JSON.parse(localStorage.getItem('lockin')||'null');if(l)S=l}catch(e){}
+function save(){try{localStorage.setItem('lockin',JSON.stringify(S))}catch(e){}
+ if(!ref)return;clearTimeout(timer);timer=setTimeout(()=>{ref.set(JSON.parse(JSON.stringify(S))).catch(()=>{})},500)}
+function upd(){save();render()}
+
+if(!S.seeded){S.seeded=true;if(!S.opps.length){S.opps.push({id:uid(),name:'Erasmus Mundus Scholarship',type:'Scholarship',deadline:'',status:'Spotted',org:'EACEA / programme consortium',link:'',notes:'Deadlines differ per master programme, so check each programme page and add the date here. Look for film, archive and heritage related programmes.',reqs:['Shortlist 3 to 5 programmes','Note each programme’s deadline','Draft motivation letter','Update CV','Ask for recommendation letters','Get transcripts and diploma','Language certificate (IELTS or similar)'].map(t=>({id:uid(),t,d:false}))},{id:uid(),name:'Research opportunity #1 (rename me)',type:'Research',deadline:'',status:'Spotted',org:'',link:'',notes:'',reqs:[]})}save()}
+
+
+/* helpers */
+const allRoutine=()=>GROUPS.flatMap(g=>S.routine[g[0]]);
+const doneSet=d=>new Set(S.log[d]||[]);
+function pct(d){const r=allRoutine();if(!r.length)return 0;const s=doneSet(d);return r.filter(x=>s.has(x.id)).length/r.length}
+function toggleRoutine(id){const s=doneSet(TODAY);s.has(id)?s.delete(id):s.add(id);S.log[TODAY]=[...s];upd()}
+function streak(){let n=0,d=new Date();if(pct(ymd(d))<0.6)d.setDate(d.getDate()-1);while(pct(ymd(d))>=0.6){n++;d.setDate(d.getDate()-1)}return n}
+function daysLeft(dl){if(!dl)return null;const a=new Date(TODAY+'T00:00'),b=new Date(dl+'T00:00');return Math.round((b-a)/864e5)}
+function dueLabel(dl){const n=daysLeft(dl);if(n===null)return h('span',{class:'sub'},'no deadline');
+ const c=n<0?'bad':n<=3?'bad':n<=7?'warn':'ok';const t=n<0?Math.abs(n)+'d overdue':n===0?'due today':n===1?'tomorrow':n+' days left';return h('span',{class:'due '+c},t)}
+const active=o=>o.status!=='Submitted'&&o.status!=='Waiting'&&o.status!=='Result';
+function chk(done,text,fn,extra){return h('div',{class:'chk'+(done?' done':''),onclick:fn},h('div',{class:'box'},done?'✓':''),h('div',{class:'grow t'},text),extra)}
+function sel(opts,val,fn){const s=h('select',{onchange:e=>fn(e.target.value)},opts.map(o=>h('option',{value:o},o)));s.value=val;return s}
+
+
+function waterCard(){
+ S.water=S.water||{};const g=S.wg||8,n=S.water[TODAY]||0,set=v=>{S.water[TODAY]=Math.max(0,v);upd()};
+ const cups=h('div',{class:'cups'});for(let i=1;i<=g;i++)cups.append(h('button',{class:'cup'+(i<=n?' on':''),onclick:()=>set(i===n?i-1:i)},'💧'));
+ return h('div',{class:'card water'},h('div',{class:'row'},h('h2',{class:'grow',style:'margin:0'},'💧 Hydration'),h('span',{class:'sub'},n+' / '+g+' cups')),
+  h('div',{class:'sub'},n>=g?'Fully hydrated! 💦 Your skin and brain say thanks.':'About 250 ml each. Tap a drop after every cup.'),
+  h('div',{class:'bar',style:'margin:8px 0'},h('i',{style:'width:'+Math.min(100,n/g*100)+'%'})),cups,
+  h('div',{class:'row',style:'margin-top:8px'},h('button',{class:'ghost',onclick:()=>set(n+1)},'+ 1 cup'),h('button',{class:'ghost',onclick:()=>set(n-1)},'− 1'),h('span',{class:'grow'}),h('span',{class:'sub'},'Goal'),h('button',{class:'ghost',onclick:()=>{S.wg=Math.max(1,g-1);upd()}},'−'),h('button',{class:'ghost',onclick:()=>{S.wg=Math.min(16,g+1);upd()}},'+')))}
+/* TODAY */
+function viewToday(){
+ const p=pct(TODAY),ds=doneSet(TODAY);
+ const dueSoon=S.opps.filter(active).filter(o=>o.deadline).sort((a,b)=>a.deadline.localeCompare(b.deadline)).slice(0,3);
+ const el=h('div',{});
+ el.append(h('h1',{},new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})),
+  h('div',{class:'sub'},'One thing at a time, Zen. You’ve got this.'),
+  h('div',{class:'card'},h('div',{class:'row'},h('b',{},'Daily habits'),h('span',{class:'sub grow',style:'text-align:right'},Math.round(p*100)+'% · 🔥 '+streak()+'-day streak')),h('div',{class:'bar',style:'margin-top:8px'},h('i',{style:'width:'+p*100+'%'}))));
+
+ const lockOpen=S.tasks.filter(t=>t.focus&&!t.done).length;const ok=p>=0.8&&lockOpen===0;
+ el.append(h('div',{class:'card',style:'text-align:center;border-color:var(--acc)'},h('div',{class:'big'},ok?'🔓':'🔒'),h('b',{},ok?'TikTok unlocked. You earned it.':'TikTok locked'),h('div',{class:'sub'},ok?'Set a timer so it stays fun.':'Finish 80% of habits + all starred focus tasks ('+Math.round(p*100)+'% done, '+lockOpen+' focus left).')));
+ el.append(waterCard());
+ // top 3
+ const open=S.tasks.filter(t=>!t.done),focus=open.filter(t=>t.focus).slice(0,3);
+ const tc=h('div',{class:'card'},h('h2',{},'🎯 Today’s focus'),h('div',{class:'sub'},'Star up to 3 tasks. Ignore the rest for now.'));
+ const addI=h('input',{placeholder:'Add a task and press Enter…',onkeydown:e=>{if(e.key==='Enter'&&e.target.value.trim()){S.tasks.unshift({id:uid(),t:e.target.value.trim(),done:false,focus:S.tasks.filter(x=>x.focus&&!x.done).length<3});upd()}}});
+ tc.append(addI);
+ const list=[...open.filter(t=>t.focus),...open.filter(t=>!t.focus),...S.tasks.filter(t=>t.done).slice(0,4)];
+ if(!list.length)tc.append(h('div',{class:'empty'},'Nothing here. Brain dump above ☝️'));
+ list.forEach(t=>tc.append(chk(t.done,t.t,()=>{t.done=!t.done;upd()},h('span',{},
+  !t.done&&h('button',{class:'x',title:'Focus',onclick:e=>{e.stopPropagation();t.focus=!t.focus;upd()}},t.focus?'⭐':'☆'),
+  h('button',{class:'x',onclick:e=>{e.stopPropagation();S.tasks=S.tasks.filter(x=>x!==t);upd()}},'✕')))));
+ el.append(tc);
+ if(dueSoon.length){const c=h('div',{class:'card'},h('h2',{},'⏰ Next deadlines'));
+  dueSoon.forEach(o=>c.append(h('div',{class:'row',style:'padding:8px 0;border-top:1px solid var(--line)'},h('div',{class:'grow'},h('b',{},o.name),h('div',{class:'sub'},o.org||o.type)),dueLabel(o.deadline))));el.append(c)}
+ GROUPS.forEach(([k,title,hint])=>{
+  const items=S.routine[k],done=items.filter(i=>ds.has(i.id)).length;
+  const c=h('div',{class:'card'},h('div',{class:'row'},h('h2',{class:'grow',style:'margin:0'},title),h('span',{class:'sub'},done+'/'+items.length)),h('div',{class:'sub'},hint));
+  items.forEach(i=>c.append(chk(ds.has(i.id),i.t,()=>edit||toggleRoutine(i.id),edit&&h('button',{class:'x',onclick:e=>{e.stopPropagation();S.routine[k]=items.filter(x=>x!==i);upd()}},'✕'))));
+  if(edit)c.append(h('input',{placeholder:'+ add item, press Enter',onkeydown:e=>{if(e.key==='Enter'&&e.target.value.trim()){items.push({id:uid(),t:e.target.value.trim()});upd()}}}));
+  el.append(c)});
+ el.append(h('button',{class:'ghost',onclick:()=>{edit=!edit;render()}},edit?'Done editing routine':'✏️ Edit routine'));
+ return el}
+
+/* TRACKER */
+function viewTracker(){
+ const el=h('div',{},h('h1',{},'Applications'),h('div',{class:'sub'},'Scholarships, research roles, anything with a deadline.'));
+ const n=h('input',{placeholder:'Name (e.g. DOST Scholarship)'}),d=h('input',{type:'date'}),ty=sel(TYPES,'Scholarship',()=>{});
+ el.append(h('div',{class:'card'},n,h('div',{class:'row',style:'margin-top:8px'},ty,d,h('button',{class:'btn',onclick:()=>{if(!n.value.trim())return;S.opps.push({id:uid(),name:n.value.trim(),type:ty.value,deadline:d.value,status:'Spotted',org:'',link:'',notes:'',reqs:[]});upd()}},'Add'))));
+ const sorted=[...S.opps].sort((a,b)=>(a.status==='Result')-(b.status==='Result')||(a.deadline||'9').localeCompare(b.deadline||'9'));
+ if(!sorted.length)el.append(h('div',{class:'empty'},'No applications yet. Add the first one above.'));
+ sorted.forEach(o=>{
+  const isOpen=openOpp===o.id,rq=o.reqs||[],rd=rq.filter(r=>r.d).length;
+  const c=h('div',{class:'card'},h('div',{class:'row',onclick:()=>{openOpp=isOpen?null:o.id;render()},style:'cursor:pointer'},
+   h('div',{class:'grow'},h('b',{},o.name),h('div',{class:'row',style:'margin-top:4px'},h('span',{class:'chip'},o.type),h('span',{class:'chip'},o.status),rq.length&&h('span',{class:'sub'},rd+'/'+rq.length+' steps'))),dueLabel(o.deadline)));
+  if(isOpen){
+   const f=(k,ph,type)=>h('input',{type:type||'text',placeholder:ph,value:o[k]||'',onchange:e=>{o[k]=e.target.value;save()}});
+   c.append(h('div',{style:'margin-top:10px;display:grid;gap:8px'},
+    h('div',{class:'row'},sel(STATUS,o.status,v=>{o.status=v;upd()}),sel(TYPES,o.type,v=>{o.type=v;save()}),f('deadline','','date')),
+    f('org','Organization / lab / professor'),f('link','Link (https://…)'),
+    h('textarea',{rows:3,placeholder:'Notes: requirements, contacts, ideas…',onchange:e=>{o.notes=e.target.value;save()}},o.notes||''),
+    h('b',{},'Steps'),
+    rq.map(r=>chk(r.d,r.t,()=>{r.d=!r.d;upd()},h('button',{class:'x',onclick:e=>{e.stopPropagation();o.reqs=rq.filter(x=>x!==r);upd()}},'✕'))),
+    h('input',{placeholder:'+ add a step (e.g. Essay, Transcript, Rec letter)',onkeydown:e=>{if(e.key==='Enter'&&e.target.value.trim()){(o.reqs=o.reqs||[]).push({id:uid(),t:e.target.value.trim(),d:false});upd()}}}),
+    o.link&&/^https:\/\//.test(o.link)&&h('a',{href:o.link,target:'_blank',rel:'noopener'},'Open link ↗'),
+    h('div',{class:'sub'},'📎 '+S.docs.filter(x=>x.opp===o.id).length+' documents attached (see Docs tab)'),
+    h('button',{class:'ghost',onclick:()=>{if(confirm('Delete this application?')){S.opps=S.opps.filter(x=>x!==o);S.docs.forEach(x=>{if(x.opp===o.id)x.opp=''});upd()}}},'Delete application')))}
+  el.append(c)});
+ return el}
+
+/* DOCS */
+function viewDocs(){
+ const el=h('div',{},h('h1',{},'Documents'),h('div',{class:'sub'},'Forms, transcripts, IDs, essays. Attach each to an application.'));
+ const msg=h('div',{class:'sub'});
+ const inp=h('input',{type:'file',multiple:true,onchange:async e=>{for(const f of e.target.files){try{msg.textContent='Uploading '+f.name+'…';const r=await assets.upload(f);S.docs.unshift({id:uid(),name:f.name,aid:r.id,url:r.url,opp:'',size:r.sizeBytes});save();render()}catch(err){msg.textContent='Could not upload '+f.name+' ('+(err&&err.message||'error')+')'}}}});
+ el.append(h('div',{class:'card'},inp,msg));
+ if(!S.docs.length)el.append(h('div',{class:'empty'},'No files yet.'));
+ S.docs.forEach(d=>{
+  const s=h('select',{onchange:e=>{d.opp=e.target.value;save()}},h('option',{value:''},'Not attached'),S.opps.map(o=>h('option',{value:o.id},o.name)));s.value=d.opp||'';
+  el.append(h('div',{class:'card'},h('div',{class:'row'},h('div',{class:'grow'},h('b',{},d.name),h('div',{class:'sub'},(d.size/1024).toFixed(0)+' KB')),
+   h('a',{href:'#',onclick:async e=>{e.preventDefault();const b=await idbGet(d.aid);if(b)window.open(URL.createObjectURL(b),'_blank')}},'Open'),
+   h('button',{class:'x',onclick:async()=>{if(!confirm('Delete this file for good?'))return;try{await assets.delete(d.aid)}catch(e){}S.docs=S.docs.filter(x=>x!==d);upd()}},'🗑')),s))});
+ return el}
+
+/* MONTH */
+function viewMonth(){
+ const el=h('div',{},h('h1',{},'December lock-in'),h('div',{class:'sub'},'Green = habits done. Don’t break the chain.'));
+ const y=new Date().getFullYear(),dec=new Date(y,11,1),pad=dec.getDay();
+ const g=h('div',{class:'grid'});for(let i=0;i<pad;i++)g.append(h('div'));
+ let good=0;
+ for(let d=1;d<=31;d++){const k=y+'-12-'+String(d).padStart(2,'0'),p=pct(k);if(p>=0.6)good++;
+  const bg=p>=.8?'var(--ok)':p>=.6?'color-mix(in srgb,var(--ok) 60%,var(--card))':p>0?'color-mix(in srgb,var(--warn) 45%,var(--card))':'';
+  g.append(h('div',{class:'day'+(k===TODAY?' today':''),style:bg?'background:'+bg+';color:#fff':''},d))}
+ const done=S.opps.filter(o=>o.status==='Submitted'||o.status==='Waiting'||o.status==='Result').length;
+ el.append(h('div',{class:'card'},g),h('div',{class:'card stats'},
+  h('div',{},h('div',{class:'big'},good),h('div',{class:'sub'},'strong days')),
+  h('div',{},h('div',{class:'big'},streak()),h('div',{class:'sub'},'day streak')),
+  h('div',{},h('div',{class:'big'},done+'/'+S.opps.length),h('div',{class:'sub'},'submitted'))));
+ return el}
+
+
+/* HOME */
+const QUOTES=['Zen, you don’t need motivation. You need 5 minutes and one checkbox.','Every film in an archive was saved by someone who showed up. Be that person.','Small frames make a whole movie. Tick one box.','Future Zen is watching from a cozy European café. Make her proud.','Europe is built from tiny steps. Today’s step: the next checkbox.','31 days is just 1 day, repeated 31 times.','Messy day? Do the smallest thing. That still counts.','The essay won’t write itself, but the first sentence will if you open the doc.','You’re not behind. You’re mid-montage.','Hydrate, stretch, apply. In that order.','Plot twist: hard things come in tiny pieces.','Rolling beats waiting to feel ready.'];
+function nextStep(){
+ const o=S.opps.filter(active).sort((a,b)=>(a.deadline||'9').localeCompare(b.deadline||'9'));
+ for(const x of o){const r=(x.reqs||[]).find(r=>!r.d);if(r)return{t:r.t,from:x.name,go:()=>{tab='track';openOpp=x.id;render()}}}
+ const f=S.tasks.find(t=>!t.done&&t.focus)||S.tasks.find(t=>!t.done);
+ return f?{t:f.t,from:'your tasks',go:()=>{tab='today';render()}}:null}
+function viewHome(){
+ const now=new Date(),hr=now.getHours(),g=hr<12?'Good morning':hr<18?'Good afternoon':'Good evening',inDec=now.getMonth()===11,day=inDec?now.getDate():0,yr=now.getFullYear();
+ S.shown=S.shown||{};
+ const q=QUOTES[Math.floor(new Date(TODAY+'T00:00').getTime()/864e5)%QUOTES.length];
+ const el=h('div',{});
+ el.append(h('div',{class:'card hero'},h('div',{style:'opacity:.85'},g+' ✨'),h('h1',{style:'font-size:1.8rem'},'Hi Zen 👋'),h('p',{style:'margin:8px 0 14px;font-size:1.05rem'},'“'+q+'”'),
+  h('div',{class:'row'},h('b',{},day?'Day '+day+' of 31':'Lock-in starts Dec 1'),h('span',{class:'grow'})),h('div',{class:'bar',style:'margin-top:6px;background:rgba(255,255,255,.25)'},h('i',{style:'width:'+day/31*100+'%;background:#fff'}))));
+ const n=nextStep(),sh=!!S.shown[TODAY],cnt=Object.keys(S.shown).length;
+ el.append(h('div',{class:'card'},h('h2',{},'🎬 Start here (just this one thing)'),
+  n?h('div',{},h('div',{style:'font-size:1.15rem;font-weight:600;margin:6px 0'},n.t),h('div',{class:'sub'},'from '+n.from),h('button',{class:'btn',style:'margin-top:10px',onclick:n.go},'Let’s go →')):h('div',{class:'sub'},'Nothing queued. Add a step in Apply or a task in Today.')));
+ el.append(h('div',{class:'card',style:'text-align:center'},h('b',{},sh?'You showed up today 🎉':'Did you show up today?'),h('div',{class:'sub',style:'margin:4px 0 10px'},'Commitment is built one day at a time. Showed up: '+cnt+' day'+(cnt===1?'':'s')),
+  h('button',{class:sh?'ghost':'btn',onclick:()=>{sh?delete S.shown[TODAY]:S.shown[TODAY]=1;upd()}},sh?'Undo':'I showed up ✋')));
+ const strip=h('div',{class:'strip'});
+ for(let d=1;d<=31;d++){const k=yr+'-12-'+String(d).padStart(2,'0'),p=pct(k);
+  strip.append(h('div',{class:'fr'+(k===TODAY?' now':''),title:'Dec '+d,style:p>=.6?'background:var(--acc)':(S.shown[k]||p>0)?'background:var(--acc2)':''}))}
+ el.append(h('div',{class:'card'},h('h2',{},'🎞️ Your December reel'),h('div',{class:'sub',style:'margin-bottom:8px'},'Each frame is a day. Pink = strong day. Fill the whole film.'),strip));
+ const open=S.tasks.filter(t=>t.focus&&!t.done).length,nd=S.opps.filter(active).filter(o=>o.deadline).sort((a,b)=>a.deadline.localeCompare(b.deadline))[0],sub=S.opps.filter(o=>!active(o)).length;
+ el.append(h('div',{class:'card stats'},h('div',{},h('div',{class:'big'},Math.round(pct(TODAY)*100)+'%'),h('div',{class:'sub'},'habits')),h('div',{},h('div',{class:'big'},open),h('div',{class:'sub'},'focus left')),h('div',{},h('div',{class:'big'},streak()+'🔥'),h('div',{class:'sub'},'streak')),h('div',{},h('div',{class:'big'},((S.water&&S.water[TODAY])||0)+'/'+(S.wg||8)),h('div',{class:'sub'},'💧 cups')),h('div',{},h('div',{class:'big'},sub+'/'+S.opps.length),h('div',{class:'sub'},'sent'))));
+ if(nd)el.append(h('div',{class:'card row'},h('div',{class:'grow'},h('div',{class:'sub'},'Next deadline'),h('b',{},nd.name)),dueLabel(nd.deadline)));
+ el.append(h('div',{class:'card',style:'text-align:center'},h('h2',{},'The dream'),h('div',{style:'font-size:1.6rem'},'🎞️ ✈️ 🇪🇺 🇵🇭'),h('p',{style:'margin:6px 0 0'},'Future Zen: film archivist in the Philippines, with a European chapter first.'),h('div',{class:'sub'},'This month is reel one. Erasmus Mundus is the first scene.')));
+ return el}
+const TABS=[['home','🏠','Home',viewHome],['today','✅','Today',viewToday],['track','🎓','Apply',viewTracker],['docs','📎','Docs',viewDocs],['month','🔥','Month',viewMonth]];
+function render(){
+ const y=scrollY,a=$('#app');a.replaceChildren(TABS.find(t=>t[0]===tab)[3]());
+ $('#nav').replaceChildren(...TABS.map(t=>h('button',{class:tab===t[0]?'on':'',onclick:()=>{tab=t[0];render();scrollTo(0,0)}},h('b',{},t[1]),t[2])));
+ scrollTo(0,y)}
+render();
+
+</script>
+</body>
+</html>
